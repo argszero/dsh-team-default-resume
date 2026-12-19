@@ -30,17 +30,22 @@
  * `ctx.agentTeams.setEnabled(agent, true, signal)`. Announcements that do not
  * match return without touching anything. Failures are logged and swallowed:
  * a plugin that repairs a default must never veto Agent creation.
+ *
+ * It also scans root Sessions that are already live when the plugin mounts:
+ * the session controller's `reuseLive` path reuses a live blank Session without
+ * a new `agent/created` announcement, so a blank Session created before the
+ * plugin (or its `defaultEnabled`) took effect would otherwise miss the default.
  */
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-agent'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-team'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 
 /** Plugin name used by dsh's plugin loader. */
 export const name = 'team-default-resume'
 
-/** This plugin calls the `agentTeams` service to save the Team selection. */
-export const inject = ['agentTeams']
+/** This plugin reads live agents at mount and saves the Team selection through `agentTeams`. */
+export const inject = ['agents', 'agentTeams']
 
 /** Configuration accepted by a mount row; every field is optional. */
 export interface Config {
@@ -130,8 +135,78 @@ export function hasSavedTeamSelection(
   return events.some(event => event.type === 'team/mode' && event.seq >= inheritedEventCount)
 }
 
-/** Apply the Team default to resumed blank root Sessions. */
-export function apply(ctx: Context, config: Config = {}): void {
+/** A candidate's origin, used only for diagnostics. */
+type CandidateKind = 'resumed' | 'live'
+
+/**
+ * Apply the Team default to one root Session when its log is blank and it has
+ * no saved selection.
+ * @param ctx - context that injects `agentTeams`.
+ * @param resolved - fully-defaulted plugin configuration.
+ * @param report - bounded diagnostic reporter.
+ * @param agent - live root Agent.
+ * @param signal - creation signal to forward, when present.
+ * @param kind - where the candidate came from, for the diagnostic text.
+ */
+async function enableBlankRoot(
+  ctx: Context,
+  resolved: ResolvedConfig,
+  report: (line: string) => void,
+  agent: Agent,
+  signal: AbortSignal | undefined,
+  kind: CandidateKind,
+): Promise<void> {
+  const session = agent.session
+  let events: readonly SessionEvent[]
+  try {
+    events = await session.readEvents()
+  } catch (error: unknown) {
+    report(`could not read the log of session "${session.id}": ${String(error)}`)
+    return
+  }
+  if (!isBlankLog(events)) return
+  if (hasSavedTeamSelection(events, session.inheritedEventCount)) return
+  if (resolved.observeOnly) {
+    report(`would enable Team mode on ${kind === 'resumed' ? 'resumed' : 'live'} blank session "${session.id}"`)
+    return
+  }
+  try {
+    await ctx.agentTeams.setEnabled(agent, true, signal)
+  } catch (error: unknown) {
+    report(`could not enable Team mode on session "${session.id}": ${String(error)}`)
+  }
+}
+
+/**
+ * Repair blank root Sessions that are already live when the plugin mounts.
+ *
+ * The session controller reuses a live blank Session without announcing
+ * `agent/created` (`reuseLive`); those Sessions would otherwise never reach the
+ * listener above, so one public `agents.list()` scan closes that gap.
+ * @param ctx - context that injects `agents` and `agentTeams`.
+ * @param resolved - fully-defaulted plugin configuration.
+ * @param report - bounded diagnostic reporter.
+ */
+async function enableLiveBlankRoots(
+  ctx: Context,
+  resolved: ResolvedConfig,
+  report: (line: string) => void,
+): Promise<void> {
+  let agents: readonly Agent[]
+  try {
+    agents = ctx.agents.list()
+  } catch (error: unknown) {
+    report(`could not list live agents: ${String(error)}`)
+    return
+  }
+  for (const agent of agents) {
+    if (agent.session.header.origin === 'subagent') continue
+    await enableBlankRoot(ctx, resolved, report, agent, undefined, 'live')
+  }
+}
+
+/** Apply the Team default to resumed blank root Sessions, and to live blank roots at mount. */
+export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   const resolved = resolveConfig(config)
   if (!resolved.enabled) return
   let warned = 0
@@ -146,23 +221,8 @@ export function apply(ctx: Context, config: Config = {}): void {
     const session = agent.session
     if (session.header.origin === 'subagent') return
     if (signal?.aborted === true) return
-    let events: readonly SessionEvent[]
-    try {
-      events = await session.readEvents()
-    } catch (error: unknown) {
-      report(`could not read the log of session "${session.id}": ${String(error)}`)
-      return
-    }
-    if (!isBlankLog(events)) return
-    if (hasSavedTeamSelection(events, session.inheritedEventCount)) return
-    if (resolved.observeOnly) {
-      report(`would enable Team mode on resumed blank session "${session.id}"`)
-      return
-    }
-    try {
-      await ctx.agentTeams.setEnabled(agent, true, signal)
-    } catch (error: unknown) {
-      report(`could not enable Team mode on session "${session.id}": ${String(error)}`)
-    }
+    await enableBlankRoot(ctx, resolved, report, agent, signal, 'resumed')
   })
+
+  await enableLiveBlankRoots(ctx, resolved, report)
 }

@@ -30,12 +30,17 @@
  * `ctx.agentTeams.setEnabled(agent, true, signal)`. Announcements that do not
  * match return without touching anything. Failures are logged and swallowed:
  * a plugin that repairs a default must never veto Agent creation.
+ *
+ * It also scans root Sessions that are already live when the plugin mounts:
+ * the session controller's `reuseLive` path reuses a live blank Session without
+ * a new `agent/created` announcement, so a blank Session created before the
+ * plugin (or its `defaultEnabled`) took effect would otherwise miss the default.
  */
 import type { Context } from '@deepseek-ai/cordis';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
 /** Plugin name used by dsh's plugin loader. */
 export declare const name = "team-default-resume";
-/** This plugin calls the `agentTeams` service to save the Team selection. */
+/** This plugin reads live agents at mount and saves the Team selection through `agentTeams`. */
 export declare const inject: string[];
 /** Configuration accepted by a mount row; every field is optional. */
 export interface Config {
@@ -89,6 +94,6 @@ export declare function isBlankLog(events: readonly Pick<SessionEvent, 'type'>[]
  * @returns true when a `team/mode` event exists at or after `inheritedEventCount`.
  */
 export declare function hasSavedTeamSelection(events: readonly Pick<SessionEvent, 'type' | 'seq'>[], inheritedEventCount: number): boolean;
-/** Apply the Team default to resumed blank root Sessions. */
-export declare function apply(ctx: Context, config?: Config): void;
+/** Apply the Team default to resumed blank root Sessions, and to live blank roots at mount. */
+export declare function apply(ctx: Context, config?: Config): Promise<void>;
 export {};

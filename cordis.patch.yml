@@ -10,14 +10,18 @@
 # defaultEnabled: true, so a "New Session" in a workspace that already holds
 # an unsent blank Session gets the same default as a freshly created one.
 #
+# At mount it also scans root Sessions that are already live: the controller's
+# reuseLive path reuses a live blank Session without a new agent/created
+# announcement, so a blank Session created before this plugin took effect would
+# otherwise miss the default.
+#
 # Tune via a profile layer if desired:
 #
-#   - set:
-#       - id: team-default-resume
-#         config:
-#           enabled: true        # false mounts nothing (default true)
-#           observeOnly: false   # true = log only, do not call setEnabled
-#           warnLimit: 5         # bounded diagnostics; 0 silences them
+#   - id: team-default-resume
+#     config:
+#       enabled: true        # false mounts nothing and scans nothing (default true)
+#       observeOnly: false   # true = log only, do not call setEnabled
+#       warnLimit: 5         # bounded diagnostics; 0 silences them
 
 - insert:
     - id: team-default-resume

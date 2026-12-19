@@ -2,6 +2,8 @@
 
 Make `dsh-agent-team`'s `defaultEnabled: true` reach the Web client's
 "New Session" even when the workspace already holds an unsent blank Session.
+It also repairs blank root Sessions that are already live when the plugin
+mounts, covering the Session controller's `reuseLive` path.
 
 Answers [discussion #15725](https://github.com/deepseek-ai/deepseek-harness/discussions/15725).
 
@@ -42,6 +44,12 @@ When the Session is blank and has no saved selection, it calls
 selection (on or off), `startup`/`clear`/`compact` announcements, and an
 already-aborted signal are left untouched.
 
+At mount it also asks the public `agents` service for the profile's live
+Sessions and applies the same rule to blank root ones. The controller's
+`reuseLive` fast path reuses a live blank Session without announcing
+`agent/created`; without this scan, a blank Session created before the plugin
+(or its `defaultEnabled` default) took effect would stay off when reused.
+
 The selection is a normal `team/mode` event, so it is durable, appears in the
 session log, and can be turned off from the model menu like any other.
 
@@ -53,10 +61,10 @@ session log, and can be turned off from the model menu like any other.
 - It does not cover the other core-fix direction from the discussion (changing
   the announcement source itself); this plugin repairs the observable outcome
   without touching core.
-- It does not apply the default to a live blank Session reused in the same
-  process (`reuseLive` returns it without a new announcement). If that Session
-  was created with `defaultEnabled: true`, its `startup` announcement already
-  saved the selection.
+- It does not poll. The mount-time scan covers blank root Sessions that are
+  already live when the plugin loads; a blank Session created afterwards relies
+  on `defaultEnabled: true` at its `startup` creation (and this plugin's
+  `resume` listener when it is resumed).
 - It fails open: if reading the log or saving the selection throws, a warning
   is logged and Agent creation proceeds without the selection. A plugin that
   repairs a default must never veto opening a Session.
@@ -64,32 +72,32 @@ session log, and can be turned off from the model menu like any other.
 ## Install
 
 ```sh
-dsh plugin --profile <profile> add github:argszero/dsh-team-default-resume#v0.1.0
+dsh plugin --profile <profile> add github:argszero/dsh-team-default-resume#v0.2.0
 ```
 
 No configuration is required. Mount it next to the `agent-team` row that sets
 `defaultEnabled: true`, then open a profile layer if the defaults need tuning:
 
 ```yaml
-- set:
-    - id: team-default-resume
-      config:
-        enabled: true        # false mounts nothing (default true)
-        observeOnly: false   # true = log only, do not call setEnabled
-        warnLimit: 5         # bounded diagnostics; 0 silences them
+- id: team-default-resume
+  config:
+    enabled: true        # false mounts nothing (default true)
+    observeOnly: false   # true = log only, do not call setEnabled
+    warnLimit: 5         # bounded diagnostics; 0 silences them
 ```
 
 | Field | Default | Meaning |
 |---|---|---|
-| `enabled` | `true` | Mounting is the opt-in; `false` registers no listener |
+| `enabled` | `true` | Mounting is the opt-in; `false` registers no listener and scans nothing |
 | `observeOnly` | `false` | Report what would be enabled without calling `setEnabled` |
 | `warnLimit` | `5` | Maximum diagnostics logged over the life of the mount; `0` silences them |
 
 ## Compatibility
 
 Built and tested against `dsh-agent-team`, `dsh-agent` and `dsh-session`
-`0.3.0-rc.2` (the version reported in #15725). The `engines.dsh` range is
-`>=0.3.0-rc.1 <0.4.0-0`, the 0.3 line this reading was measured on.
+`0.3.0-rc.2` (the version reported in #15725). The mount scan also injects the
+public `agents` service. The `engines.dsh` range is `>=0.3.0-rc.1 <0.4.0-0`,
+the 0.3 line this reading was measured on.
 
 ## Development
 
@@ -105,6 +113,6 @@ npm test
 - `test/cordis.spec.mjs` — a real Cordis context with a real `agent/created`
   serial dispatch and a stub `agentTeams` service, covering the enable path,
   every skip path, failures that must not veto creation, `observeOnly` and
-  `warnLimit`;
+  `warnLimit`, and the mount scan of already-live blank root Sessions;
 - `test/packaging.spec.mjs` — packaged artifact receipts: built entry, no
   runtime dependencies, named exports, bundle patch and the answer link.

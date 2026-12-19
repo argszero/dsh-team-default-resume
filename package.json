@@ -1,7 +1,7 @@
 {
   "name": "@argszero/dsh-team-default-resume",
-  "version": "0.1.0",
-  "description": "Apply dsh-agent-team's defaultEnabled to a stored blank Session that the Web client reuses as a new conversation. The reuse resumes the Session, so agent/created is announced with source 'resume' and the team plugin's startup-only default is skipped; mounted on the public agent/created event, this plugin enables Team mode for a resumed root Session whose log has no turn/start and no own team/mode selection. Answers discussion #15725.",
+  "version": "0.2.0",
+  "description": "Apply dsh-agent-team's defaultEnabled to a stored blank Session that the Web client reuses as a new conversation. The reuse resumes the Session, so agent/created is announced with source 'resume' and the team plugin's startup-only default is skipped; mounted on the public agent/created event, this plugin enables Team mode for a resumed root Session whose log has no turn/start and no own team/mode selection. It also scans already-live blank root Sessions at mount, covering the Session controller's reuseLive path. Answers discussion #15725.",
   "license": "MIT",
   "type": "module",
   "engines": {

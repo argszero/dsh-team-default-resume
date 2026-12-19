@@ -27,6 +27,7 @@ const built = readFileSync(join(ROOT, 'lib', 'index.js'), 'utf8')
 
 test('the package identifies the plugin and ships a built entry', () => {
   assert.equal(manifest.name, '@argszero/dsh-team-default-resume')
+  assert.equal(manifest.version, '0.2.0')
   assert.equal(manifest.main, 'lib/index.js')
   assert.ok(existsSync(join(ROOT, 'lib', 'index.js')), 'lib/index.js must be built')
   assert.ok(existsSync(join(ROOT, 'lib', 'index.d.ts')), 'lib/index.d.ts must be built')
@@ -39,13 +40,15 @@ test('the shipped entry has no runtime dependency at all', () => {
 })
 
 test('the shipped entry exports named declarations, not a default export', () => {
-  assert.match(built, /\bexport\s+(?:function|const)\s+apply\b/)
+  assert.match(built, /\bexport\s+(?:async\s+)?(?:function|const)\s+apply\b/)
   assert.match(built, /\bexport\s+(?:function|const)\s+name\b/)
   assert.match(built, /\bexport\s+(?:function|const)\s+inject\b/)
   assert.match(built, /\bexport\s+(?:function|const)\s+Config\b/)
   assert.doesNotMatch(built, /\bexport\s+default\b/)
   assert.match(built, /agent\/created/)
   assert.match(built, /setEnabled/)
+  assert.match(built, /agents\.list\(\)/)
+  assert.match(built, /agentTeams/)
 })
 
 test('the dsh bundle patch exists and mounts this package by name and id', () => {
@@ -62,6 +65,9 @@ test('the engines range covers the reported line', () => {
 test('the README names the discussion it answers and the install channel that exists', () => {
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
   assert.match(readme, /discussions\/15725/)
-  assert.match(readme, /dsh plugin --profile <profile> add github:argszero\/dsh-team-default-resume#v0\.1\.0/)
+  assert.match(readme, /dsh plugin --profile <profile> add github:argszero\/dsh-team-default-resume#v0\.2\.0/)
   assert.doesNotMatch(readme, /npm install @argszero\/dsh-team-default-resume/)
+  assert.match(readme, /reuseLive/)
+  assert.match(readme, /- id: team-default-resume/)
+  assert.doesNotMatch(readme, /^\s*- set:/m)
 })
